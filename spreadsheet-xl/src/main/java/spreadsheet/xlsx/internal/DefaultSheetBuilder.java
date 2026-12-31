@@ -1,30 +1,30 @@
 /*
  * Copyright 2016 National Bank of Belgium
- * 
- * Licensed under the EUPL, Version 1.1 or - as soon they will be approved 
+ *
+ * Licensed under the EUPL, Version 1.1 or - as soon they will be approved
  * by the European Commission - subsequent versions of the EUPL (the "Licence");
  * You may not use this work except in compliance with the Licence.
  * You may obtain a copy of the Licence at:
- * 
+ *
  * http://ec.europa.eu/idabc/eupl
- * 
- * Unless required by applicable law or agreed to in writing, software 
+ *
+ * Unless required by applicable law or agreed to in writing, software
  * distributed under the Licence is distributed on an "AS IS" basis,
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the Licence for the specific language governing permissions and 
+ * See the Licence for the specific language governing permissions and
  * limitations under the Licence.
  */
 package spreadsheet.xlsx.internal;
 
-import spreadsheet.xlsx.XlsxDataType;
-import spreadsheet.xlsx.XlsxDateSystem;
-import spreadsheet.xlsx.XlsxSheetBuilder;
 import ec.util.spreadsheet.Sheet;
 import ec.util.spreadsheet.helpers.ArraySheet;
 import ec.util.spreadsheet.helpers.CellRefHelper;
 import java.util.Date;
 import java.util.List;
 import lombok.NonNull;
+import spreadsheet.xlsx.XlsxDataType;
+import spreadsheet.xlsx.XlsxDateSystem;
+import spreadsheet.xlsx.XlsxSheetBuilder;
 
 /**
  *
@@ -50,7 +50,8 @@ public final class DefaultSheetBuilder implements XlsxSheetBuilder {
     }
 
     @Override
-    public @org.jspecify.annotations.NonNull XlsxSheetBuilder reset(@org.jspecify.annotations.NonNull String sheetName, String sheetBounds) {
+    public @org.jspecify.annotations.NonNull XlsxSheetBuilder reset(
+            @org.jspecify.annotations.NonNull String sheetName, String sheetBounds) {
         callback = newCallback(sheetName, sheetBounds);
         return this;
     }
@@ -60,14 +61,19 @@ public final class DefaultSheetBuilder implements XlsxSheetBuilder {
             int rowCount = refHelper.getRowIndex() + 1;
             int columnCount = refHelper.getColumnIndex() + 1;
             if (!CompactSheet.isOverflow(rowCount, columnCount)) {
-                return new CompactCallback(refHelper, CompactSheet.builder(rowCount, columnCount, sheetName, sharedStrings));
+                return new CompactCallback(
+                        refHelper, CompactSheet.builder(rowCount, columnCount, sheetName, sharedStrings));
             }
         }
-        return new ArraySheetCallback(sharedStrings, refHelper, ArraySheet.builder().name(sheetName));
+        return new FallbackCallback(sharedStrings, refHelper, new SparseSheet.Builder(sheetName));
     }
 
     @Override
-    public @org.jspecify.annotations.NonNull XlsxSheetBuilder put(@org.jspecify.annotations.NonNull String ref, @org.jspecify.annotations.NonNull CharSequence value, @org.jspecify.annotations.NonNull XlsxDataType dataType, int styleIndex) {
+    public @org.jspecify.annotations.NonNull XlsxSheetBuilder put(
+            @org.jspecify.annotations.NonNull String ref,
+            @org.jspecify.annotations.NonNull CharSequence value,
+            @org.jspecify.annotations.NonNull XlsxDataType dataType,
+            int styleIndex) {
         valueFactory.parse(callback.moveTo(ref), value, dataType, styleIndex);
         return this;
     }
@@ -84,15 +90,12 @@ public final class DefaultSheetBuilder implements XlsxSheetBuilder {
 
     private interface ExtCallback extends XlsxValueFactory.Callback {
 
-        @NonNull
-        ExtCallback moveTo(@NonNull String ref);
+        @NonNull ExtCallback moveTo(@NonNull String ref);
 
-        @NonNull
-        Sheet build();
+        @NonNull Sheet build();
     }
 
     private enum NoOpCallback implements ExtCallback {
-
         INSTANCE;
 
         @Override
@@ -106,32 +109,27 @@ public final class DefaultSheetBuilder implements XlsxSheetBuilder {
         }
 
         @Override
-        public void onNumber(double number) {
-        }
+        public void onNumber(double number) {}
 
         @Override
-        public void onDate(long date) {
-        }
+        public void onDate(long date) {}
 
         @Override
-        public void onSharedString(int index) {
-        }
+        public void onSharedString(int index) {}
 
         @Override
-        public void onString(CharSequence string) {
-        }
+        public void onString(CharSequence string) {}
 
         @Override
-        public void onNull() {
-        }
+        public void onNull() {}
     }
 
     @lombok.RequiredArgsConstructor
-    private static final class ArraySheetCallback implements ExtCallback {
+    private static final class FallbackCallback implements ExtCallback {
 
         private final List<String> sharedStrings;
         private final CellRefHelper refHelper;
-        private final ArraySheet.Builder sheet;
+        private final SparseSheet.Builder sheet;
         private String ref;
 
         @Override
@@ -174,8 +172,7 @@ public final class DefaultSheetBuilder implements XlsxSheetBuilder {
         }
 
         @Override
-        public void onNull() {
-        }
+        public void onNull() {}
     }
 
     @lombok.RequiredArgsConstructor
@@ -225,7 +222,6 @@ public final class DefaultSheetBuilder implements XlsxSheetBuilder {
         }
 
         @Override
-        public void onNull() {
-        }
+        public void onNull() {}
     }
 }

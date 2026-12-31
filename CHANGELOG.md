@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Read sparse XLSX sheets whose dimensions exceed the compact buffer limit [#25](https://github.com/nbbrd/spreadsheet4j/issues/25)
+
 ## [2.6.0] - 2026-04-23
 
 ### Added
