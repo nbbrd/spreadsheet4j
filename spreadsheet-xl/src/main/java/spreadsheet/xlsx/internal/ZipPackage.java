@@ -16,6 +16,19 @@
  */
 package spreadsheet.xlsx.internal;
 
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import nbbrd.io.Resource;
 import nbbrd.io.function.IOSupplier;
 import nbbrd.io.xml.Sax;
@@ -26,26 +39,14 @@ import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
 import spreadsheet.xlsx.XlsxPackage;
 
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
-import java.util.function.BiConsumer;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipException;
-
 /**
  * @author Philippe Charles
  */
 @lombok.RequiredArgsConstructor
 public final class ZipPackage implements XlsxPackage {
 
-    @lombok.NonNull
-    private final Resource.Loader<String> resource;
+    @lombok.NonNull private final Resource.Loader<String> resource;
+
     private Map<String, String> relationships = null;
 
     @Override
@@ -55,6 +56,10 @@ public final class ZipPackage implements XlsxPackage {
 
     @Override
     public @NonNull InputStream getSharedStrings() throws IOException {
+        // An inline-only workbook need not declare a shared string table.
+        if (!getRelationships().containsValue(SHARED_STRINGS_ENTRY_NAME)) {
+            return new ByteArrayInputStream("<sst/>".getBytes(StandardCharsets.UTF_8));
+        }
         return resource.load(SHARED_STRINGS_ENTRY_NAME);
     }
 
@@ -65,7 +70,11 @@ public final class ZipPackage implements XlsxPackage {
 
     @Override
     public @NonNull InputStream getSheet(@NonNull String relationId) throws IOException {
-        return resource.load("xl/" + getRelationShipPath(relationId));
+        String target = getRelationships().get(relationId);
+        if (target == null) {
+            throw new IOException("Cannot find target for '" + relationId + "'");
+        }
+        return resource.load(target);
     }
 
     @Override
@@ -73,15 +82,11 @@ public final class ZipPackage implements XlsxPackage {
         resource.close();
     }
 
-    private String getRelationShipPath(String relationId) throws IOException {
+    private Map<String, String> getRelationships() throws IOException {
         if (relationships == null) {
             relationships = parseRelationships(() -> resource.load(RELATIONSHIPS_ENTRY_NAME));
         }
-        String result = relationships.get(relationId);
-        if (result == null) {
-            throw new IOException("Cannot find target for '" + relationId + "'");
-        }
-        return result;
+        return relationships;
     }
 
     private static final String RELATIONSHIPS_ENTRY_NAME = "xl/_rels/workbook.xml.rels";
@@ -89,7 +94,8 @@ public final class ZipPackage implements XlsxPackage {
     private static final String SHARED_STRINGS_ENTRY_NAME = "xl/sharedStrings.xml";
     private static final String STYLES_ENTRY_NAME = "xl/styles.xml";
 
-    private static Map<String, String> parseRelationships(IOSupplier<? extends InputStream> byteSource) throws IOException {
+    private static Map<String, String> parseRelationships(IOSupplier<? extends InputStream> byteSource)
+            throws IOException {
         Map<String, String> result = new HashMap<>();
         return Sax.Parser.<Map<String, String>>builder()
                 .factory(() -> SaxEntryParser.disableNamespaces(Sax.createReader()))
@@ -109,10 +115,16 @@ public final class ZipPackage implements XlsxPackage {
         private final BiConsumer<String, String> visitor;
 
         @Override
-        public void startElement(String uri, String localName, String qName, Attributes attributes) throws SAXException {
+        public void startElement(String uri, String localName, String qName, Attributes attributes)
+                throws SAXException {
             switch (qName) {
                 case RELATIONSHIP_TAG:
-                    visitor.accept(attributes.getValue(ID_ATTRIBUTE), attributes.getValue(TARGET_ATTRIBUTE));
+                    String target = attributes.getValue(TARGET_ATTRIBUTE);
+                    if (target != null) {
+                        // Workbook relationships may be relative to xl/ or rooted at the package.
+                        String path = target.startsWith("/xl/") ? target.substring(1) : "xl/" + target;
+                        visitor.accept(attributes.getValue(ID_ATTRIBUTE), path);
+                    }
                     break;
             }
         }
@@ -133,7 +145,6 @@ public final class ZipPackage implements XlsxPackage {
     public static final XlsxPackage.Factory FACTORY = ZipPackageFactory.INSTANCE;
 
     private enum ZipPackageFactory implements XlsxPackage.Factory {
-
         INSTANCE;
 
         @Override
@@ -144,9 +155,7 @@ public final class ZipPackage implements XlsxPackage {
         @Override
         public @NonNull XlsxPackage open(@NonNull Path path) throws IOException {
             Optional<File> file = Resource.getFile(path);
-            return file.isPresent()
-                    ? open(file.get())
-                    : open(Files.newInputStream(path));
+            return file.isPresent() ? open(file.get()) : open(Files.newInputStream(path));
         }
 
         @Override
